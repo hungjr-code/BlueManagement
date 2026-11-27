@@ -77,3 +77,27 @@ Theo `deploy/GOOGLE-AUTH.md`: khai 2 redirect URI (`https://ten-mien.vn/api/auth
 - Caddy không lấy được chứng chỉ: DNS chưa trỏ đúng, hoặc cổng 80/443 bị chặn (kiểm `ufw status`).
 - App không lên: thường do DB chưa migrate (mục 2.4) — xem log app có chữ `DbSeeder`/`relation` không.
 - Đổi tên miền: sửa `CM_TEN_MIEN` trong `.env` rồi `docker compose up -d caddy app`.
+
+## 7. Chạy thử cục bộ trước khi lên VPS (không cần tên miền)
+
+Toàn bộ stack chạy được ngay trên máy dev trước khi mua VPS. Trong `deploy/vps/`:
+
+```bash
+# .env cục bộ: CM_TEN_MIEN=localhost, CM_CONG_HTTP=8080, CM_CONG_HTTPS=8443,
+#             CM_CONG_DB=15433 (để không đụng Postgres dev đang ở 5433)
+docker compose up -d db          # Postgres test ở localhost:15433
+
+# Nạp schema lần đầu (giống mục 2.4, chỉ khác cổng):
+cd ../../backend/ClassManagement.Api
+ConnectionStrings__MacDinh="Host=127.0.0.1;Port=15433;Database=classmanagement;Username=cm;Password=<CM_DB_MAT_KHAU>" \
+  ~/.dotnet/dotnet dotnet-ef database update
+
+cd ../../deploy/vps && docker compose up -d app caddy
+curl -k https://localhost:8443/api/health     # canConnect:true, provider PostgreSQL
+```
+
+- Caddy tự cấp chứng chỉ **nội bộ** cho `localhost` nên phải dùng `curl -k` (trình duyệt sẽ
+  cảnh báo chứng chỉ — bỏ qua là vào được).
+- Lần chạy đầu app tự tạo tài khoản admin theo `CM_ADMIN_EMAIL` / `CM_ADMIN_MAT_KHAU` trong `.env`
+  (log app có dòng "Đã tạo tài khoản admin đầu tiên").
+- Dừng: `docker compose down` (giữ dữ liệu); xoá sạch cả database test: `docker compose down -v`.
