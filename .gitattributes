@@ -1,0 +1,3 @@
+# Script shell phải giữ LF khi checkout trên Windows:
+# CRLF sẽ làm bash trên máy chủ báo 'bad interpreter: /usr/bin/env bash\r'
+*.sh text eol=lf
