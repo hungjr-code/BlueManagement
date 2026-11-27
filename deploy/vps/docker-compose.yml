@@ -1,0 +1,80 @@
+# ClassManagement — bản chạy thật trên VPS (iNET Cloud VPS, Ubuntu).
+#
+# Kiến trúc MỘT tên miền duy nhất (bắt buộc — cookie phiên SameSite=Lax, backend không CORS):
+#   Caddy (HTTPS tự động) -> app (ASP.NET Core, phục vụ luôn giao diện React trong wwwroot) -> db (Postgres 16)
+#
+# Dùng: sao .env.example thành .env rồi điền đủ, sau đó: docker compose up -d
+# Hướng dẫn đầy đủ: README.md cùng thư mục.
+
+name: classmanagement
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${CM_DB_TEN:-classmanagement}
+      POSTGRES_USER: ${CM_DB_NGUOI_DUNG:-cm}
+      POSTGRES_PASSWORD: ${CM_DB_MAT_KHAU:?Chưa điền CM_DB_MAT_KHAU trong .env}
+    volumes:
+      - du-lieu-db:/var/lib/postgresql/data
+    # Chỉ mở trên localhost của VPS (KHÔNG ra internet) — dùng để migrate từ máy dev qua SSH tunnel.
+    ports:
+      - "127.0.0.1:${CM_CONG_DB:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    image: bluemanagement:latest
+    container_name: cm-app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Sau reverse proxy (Caddy): BẮT BUỘC, nếu không cookie phiên không được gắn cờ Secure.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      ASPNETCORE_URLS: http://0.0.0.0:8080
+      DOTNET_gcServer: "0"
+      ConnectionStrings__MacDinh: Host=db;Port=5432;Database=${CM_DB_TEN:-classmanagement};Username=${CM_DB_NGUOI_DUNG:-cm};Password=${CM_DB_MAT_KHAU}
+      Jwt__Key: ${CM_JWT_KEY:?Chưa điền CM_JWT_KEY trong .env}
+      Seed__Admin__Email: ${CM_ADMIN_EMAIL:?Chưa điền CM_ADMIN_EMAIL trong .env}
+      Seed__Admin__MatKhau: ${CM_ADMIN_MAT_KHAU:?Chưa điền CM_ADMIN_MAT_KHAU trong .env}
+      DataProtection__ThuMucKhoa: /app/khoa-bao-mat
+      # Google thật — điền sau khi có tên miền (xem deploy/GOOGLE-AUTH.md). Trống = nút Google bị mờ.
+      GoogleCalendar__ClientId: ${GOOGLE_CLIENT_ID:-}
+      GoogleCalendar__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      GoogleCalendar__RedirectUri: https://${CM_TEN_MIEN}/api/google-calendar/callback
+      GoogleCalendar__RedirectUriDangNhap: https://${CM_TEN_MIEN}/api/auth/google/callback
+      GoogleCalendar__FrontendUrl: https://${CM_TEN_MIEN}
+    volumes:
+      # Khoá Data Protection nằm trên đĩa thật của VPS: deploy lại KHÔNG mất
+      # => giáo viên không phải kết nối lại Google sau mỗi lần cập nhật.
+      - khoa-bao-mat:/app/khoa-bao-mat
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: cm-caddy
+    restart: unless-stopped
+    environment:
+      CM_TEN_MIEN: ${CM_TEN_MIEN:?Chưa điền CM_TEN_MIEN trong .env}
+    ports:
+      - "${CM_CONG_HTTP:-80}:80"
+      - "${CM_CONG_HTTPS:-443}:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - du-lieu-caddy:/data
+      - cau-hinh-caddy:/config
+    depends_on:
+      - app
+
+volumes:
+  du-lieu-db:
+  khoa-bao-mat:
+  du-lieu-caddy:
+  cau-hinh-caddy:

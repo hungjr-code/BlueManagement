@@ -4,6 +4,9 @@ appsettings.Local.json
 *.user
 .env.local
 
+# .env của VPS (mật khẩu DB, khoá JWT, mật khẩu admin) — chỉ sống trên máy chủ
+deploy/vps/.env
+
 # Kết quả build
 bin/
 obj/
